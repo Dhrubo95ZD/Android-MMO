@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.tmp/
+.env
+.env.*
+android/.gradle/
+android/app/build/
+android/build/
+.idea/
+*.iml
+.DS_Store
+
