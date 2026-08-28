@@ -1,9 +1,11 @@
 import "./styles.css";
 import "./assets.css";
+import "./rpg.css";
 import { CLASSES, classList } from "./game/domain/classes";
+import { ITEMS } from "./game/domain/items";
 import type { ClassId, CombatSnapshot, Vec2 } from "./game/domain/types";
 import { inputBridge } from "./game/runtime/InputBridge";
-import { loadProfile, saveRun } from "./profile";
+import { loadProfile, saveAdventure, saveRun } from "./profile";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("App mount missing");
@@ -12,6 +14,7 @@ let selectedClass: ClassId = loadProfile().lastClass || "slayer";
 let lastSnapshot: CombatSnapshot | null = null;
 let runtime: typeof import("./game/runtime/createGame") | null = null;
 let launchToken = 0;
+let inventoryHash = "";
 
 const bootRuntime = async (classId: ClassId) => {
   const token = ++launchToken;
@@ -40,7 +43,7 @@ const showClassSelect = () => {
             <div class="kit"><b>${definition.skillName}</b><span>${definition.skillDescription}</span></div>
           </button>`).join("")}
       </section>
-      <div class="launch-row"><div><small>LOCAL PROGRESS</small><b>${profile.runs} expeditions · Best ${profile.bestScore.toLocaleString()}</b></div><button id="launch">Enter the frontier <span>→</span></button></div>
+      <div class="launch-row"><div><small>LOCAL ADVENTURE</small><b>Stage ${profile.highestStage}/3 · ${profile.gold.toLocaleString()} gold · ${profile.inventory.length} items</b></div><button id="launch">Continue adventure <span>→</span></button></div>
       <footer>Keyboard: WASD · Aim with pointer · Space to strike · Q skill · Shift dash<br/>Mobile: twin sticks · skill and dash buttons</footer>
     </main>`;
   app.querySelectorAll<HTMLButtonElement>("[data-class]").forEach((button) => button.addEventListener("click", () => {
@@ -52,6 +55,7 @@ const showClassSelect = () => {
 
 const startRun = (classId: ClassId) => {
   selectedClass = classId;
+  inventoryHash = "";
   const definition = CLASSES[classId];
   app.innerHTML = `
     <main class="game-shell" style="--class:${definition.accent}">
@@ -60,8 +64,10 @@ const startRun = (classId: ClassId) => {
         <div class="portrait">${classMark(classId)}</div><div class="vitals"><small>${definition.name.toUpperCase()} · <span id="level">LEVEL 1</span></small>
         <div class="meter hp"><i id="hp-fill"></i></div><div class="meter xp"><i id="xp-fill"></i></div></div>
       </section>
-      <section class="hud objective"><small>EXPEDITION 01</small><b id="objective">Hold the frontier</b><span id="wave-progress">Wave 1 · 0/6</span></section>
-      <section class="hud score"><small>LIGHT SECURED</small><b id="score">0</b></section>
+      <section class="hud objective"><small id="stage-name">LOWER COURT</small><b id="objective">Secure the Lower Court</b><span id="wave-progress">0/4 raiders defeated</span></section>
+      <section class="hud score"><small>GOLD · SCORE</small><b><span id="gold">0</span> · <span id="score">0</span></b></section>
+      <section class="route-map" aria-label="Adventure map"><span data-stage="1"><i>1</i>COURT</span><b></b><span data-stage="2"><i>2</i>CANAL</span><b></b><span data-stage="3"><i>3</i>SANCTUM</span></section>
+      <button class="inventory-button" id="inventory-button"><span>▣</span> ITEMS</button>
       <div class="desktop-hint">WASD move · Pointer aim · Space attack · <b>Q ${definition.skillName}</b> · Shift dash</div>
       <section class="touch-controls" aria-label="Touch controls">
         <div class="stick move-stick"><i></i><span>MOVE</span></div>
@@ -70,6 +76,7 @@ const startRun = (classId: ClassId) => {
       </section>
       <div class="announcement" id="announcement"></div>
       <div class="result-overlay" id="result" hidden></div>
+      <section class="inventory-panel" id="inventory-panel" hidden aria-label="Inventory"><div class="inventory-card"><header><div><small>WARDEN KIT</small><h2>Inventory</h2></div><button id="inventory-close" aria-label="Close inventory">×</button></header><div class="equipment-summary" id="equipment-summary"></div><div class="item-list" id="item-list"></div></div></section>
       <button class="exit-run" id="exit-run" aria-label="Leave expedition">×</button>
     </main>`;
   bindStick(app.querySelector(".move-stick"), (value) => inputBridge.setMove(value), () => inputBridge.setMove({ x: 0, y: 0 }));
@@ -77,6 +84,15 @@ const startRun = (classId: ClassId) => {
   app.querySelector("#skill-button")?.addEventListener("pointerdown", () => inputBridge.triggerSkill());
   app.querySelector("#dash-button")?.addEventListener("pointerdown", () => inputBridge.triggerDash());
   app.querySelector("#exit-run")?.addEventListener("click", showClassSelect);
+  const inventoryPanel = app.querySelector<HTMLElement>("#inventory-panel");
+  const toggleInventory = (open: boolean) => {
+    if (!inventoryPanel) return;
+    inventoryPanel.hidden = !open;
+    runtime?.setGamePaused(open);
+    if (!open) inputBridge.reset();
+  };
+  app.querySelector("#inventory-button")?.addEventListener("click", () => toggleInventory(true));
+  app.querySelector("#inventory-close")?.addEventListener("click", () => toggleInventory(false));
   void bootRuntime(classId);
 };
 
@@ -102,16 +118,47 @@ const updateHud = (snapshot: CombatSnapshot) => {
   setWidth("#hp-fill", snapshot.player.hp / snapshot.player.maxHp * 100);
   setWidth("#xp-fill", snapshot.player.xp / snapshot.player.xpNext * 100);
   app.querySelector("#level")!.textContent = `LEVEL ${snapshot.player.level}`;
-  app.querySelector("#wave-progress")!.textContent = snapshot.wave === 3 ? "Final wave · The Frontier Warden" : `Wave ${snapshot.wave} · ${snapshot.waveKills}/${snapshot.waveGoal}`;
+  app.querySelector("#stage-name")!.textContent = `STAGE ${snapshot.stage} · ${snapshot.stageName.toUpperCase()}`;
+  app.querySelector("#objective")!.textContent = snapshot.objective;
+  app.querySelector("#wave-progress")!.textContent = snapshot.objectiveProgress;
   app.querySelector("#score")!.textContent = snapshot.score.toLocaleString();
+  app.querySelector("#gold")!.textContent = snapshot.gold.toLocaleString();
+  app.querySelectorAll<HTMLElement>("[data-stage]").forEach((node) => {
+    const stage = Number(node.dataset.stage);
+    node.classList.toggle("complete", stage < snapshot.stage);
+    node.classList.toggle("active", stage === snapshot.stage);
+    node.classList.toggle("locked", stage > snapshot.stage);
+  });
+  renderInventory(snapshot);
   const skill = app.querySelector<HTMLElement>("#skill-cooldown"), dash = app.querySelector<HTMLElement>("#dash-cooldown");
   if (skill) skill.style.setProperty("--cooldown", `${snapshot.player.skillCooldown / CLASSES[snapshot.player.classId].skillCooldown * 100}%`);
   if (dash) dash.style.setProperty("--cooldown", `${snapshot.player.dashCooldown / 2.2 * 100}%`);
   for (const event of snapshot.events) {
     if (event.type === "wave") announce(`WAVE ${event.value} // STAND READY`);
+    if (event.type === "stage") announce(`STAGE ${event.value} // ${event.label?.toUpperCase()}`);
     if (event.type === "level") announce(`LEVEL ${event.value} // POWER RESTORED`);
+    if (event.type === "loot") announce(`LOOT // ${event.label?.toUpperCase()}`);
+    if (event.type === "loot" || event.type === "equip" || event.type === "stage") saveAdventure(snapshot);
   }
   if (snapshot.status !== "playing") showResult(snapshot);
+};
+
+const renderInventory = (snapshot: CombatSnapshot) => {
+  const nextHash = JSON.stringify([snapshot.inventory, snapshot.equipped, snapshot.gold]);
+  if (nextHash === inventoryHash) return;
+  inventoryHash = nextHash;
+  const summary = app.querySelector<HTMLElement>("#equipment-summary");
+  const list = app.querySelector<HTMLElement>("#item-list");
+  if (!summary || !list) return;
+  const equippedName = (slot: "weapon" | "armor" | "charm") => snapshot.equipped[slot] ? ITEMS[snapshot.equipped[slot]!]?.name || "Unknown" : "Empty";
+  summary.innerHTML = `<div><small>WEAPON</small><b>${equippedName("weapon")}</b></div><div><small>ARMOR</small><b>${equippedName("armor")}</b></div><div><small>CHARM</small><b>${equippedName("charm")}</b></div><p>Power ${Math.round(snapshot.player.damage)} · Armor ${snapshot.player.armor} · Speed ${Math.round(snapshot.player.moveSpeed)}</p>`;
+  list.innerHTML = snapshot.inventory.map(({ itemId, level }) => {
+    const item = ITEMS[itemId]; if (!item) return "";
+    const equipped = snapshot.equipped[item.slot] === itemId;
+    const stats = [item.power && `+${item.power} power`, item.vitality && `+${item.vitality} vitality`, item.armor && `+${item.armor} armor`, item.speed && `+${item.speed} speed`].filter(Boolean).join(" · ");
+    return `<article class="item ${item.rarity}"><span>${item.slot.slice(0, 1).toUpperCase()}</span><div><small>${item.rarity.toUpperCase()} · ${item.slot.toUpperCase()} · LV ${level}</small><b>${item.name}</b><p>${item.description}</p><em>${stats}</em></div><button data-equip="${itemId}" ${equipped ? "disabled" : ""}>${equipped ? "Equipped" : "Equip"}</button></article>`;
+  }).join("");
+  list.querySelectorAll<HTMLButtonElement>("[data-equip]").forEach((button) => button.addEventListener("click", () => window.dispatchEvent(new CustomEvent("nur:equip", { detail: button.dataset.equip }))));
 };
 
 const announce = (message: string) => {
@@ -124,6 +171,7 @@ const showResult = (snapshot: CombatSnapshot) => {
   const result = app.querySelector<HTMLElement>("#result");
   if (!result || !result.hidden) return;
   saveRun(snapshot.player.classId, snapshot.score);
+  saveAdventure(snapshot);
   result.hidden = false;
   result.innerHTML = `<div class="result-card"><small>${snapshot.status === "victory" ? "FRONTIER SECURED" : "EXPEDITION ENDED"}</small><h2>${snapshot.status === "victory" ? "The path is open." : "Return stronger."}</h2><p>Score ${snapshot.score.toLocaleString()} · Level ${snapshot.player.level} · ${Math.floor(snapshot.elapsed)} seconds</p><div><button id="retry">Run again</button><button id="classes">Change class</button></div></div>`;
   result.querySelector("#retry")?.addEventListener("click", () => startRun(snapshot.player.classId));

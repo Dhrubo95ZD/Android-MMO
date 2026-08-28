@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { CLASSES } from "../domain/classes";
 import { CombatSimulation, WORLD } from "../domain/CombatSimulation";
-import type { ClassId, CombatEvent, EnemyKind, EnemyState, PickupState, PlayerState, ProjectileState, RepairField } from "../domain/types";
+import type { AdventureProgress, ClassId, CombatEvent, CombatSnapshot, EnemyKind, EnemyState, PickupState, PlayerState, ProjectileState, RepairField } from "../domain/types";
 import { inputBridge } from "./InputBridge";
 import { publishReady, publishSnapshot } from "./events";
 
@@ -22,28 +22,33 @@ export class GameScene extends Phaser.Scene {
   private projectileViews = new Map<number, Phaser.GameObjects.Graphics>();
   private fieldViews = new Map<number, Phaser.GameObjects.Graphics>();
   private pickupViews = new Map<number, Phaser.GameObjects.Graphics>();
+  private gateView!: Phaser.GameObjects.Graphics;
   private lastStatus = "playing";
   private lastPlayerX = 0;
   private lastPlayerY = 0;
   private lastAttackCooldown = 0;
   private lastInvulnerable = 0;
 
-  constructor(classId: ClassId) { super("field"); this.classId = classId; }
+  private readonly progress: AdventureProgress;
+  private readonly equipHandler: EventListener = (event) => { this.simulation?.equipItem((event as CustomEvent<string>).detail); };
+
+  constructor(classId: ClassId, progress: AdventureProgress) { super("field"); this.classId = classId; this.progress = progress; }
 
   preload() {
-    this.load.image("frontier-citadel", "/assets/environment/frontier-citadel.webp");
+    this.load.image("frontier-citadel", "/assets/environment/frontier-citadel-v2.webp");
     this.load.spritesheet("hero-slayer", "/assets/characters/slayer.png", { frameWidth: 256, frameHeight: 256 });
     this.load.spritesheet("hero-gunslayer", "/assets/characters/gunslayer.png", { frameWidth: 256, frameHeight: 256 });
     this.load.spritesheet("hero-mecha", "/assets/characters/mecha.png", { frameWidth: 256, frameHeight: 256 });
-    this.load.spritesheet("frontier-constructs", "/assets/enemies/frontier-constructs.png", { frameWidth: 512, frameHeight: 512 });
+    this.load.spritesheet("frontier-constructs", "/assets/enemies/frontier-constructs-clean.png", { frameWidth: 512, frameHeight: 512 });
   }
 
   create() {
-    this.simulation = new CombatSimulation(this.classId);
+    this.simulation = new CombatSimulation(this.classId, Math.random, this.progress);
     this.cameras.main.setBounds(0, 0, WORLD.width, WORLD.height).setBackgroundColor("#0b2630");
     this.drawWorld();
     this.createAnimations();
     this.playerView = this.createPlayer(this.simulation.player);
+    this.gateView = this.add.graphics().setDepth(18);
     this.lastPlayerX = this.simulation.player.x;
     this.lastPlayerY = this.simulation.player.y;
     this.cameras.main.startFollow(this.playerView, true, .1, .1);
@@ -58,6 +63,8 @@ export class GameScene extends Phaser.Scene {
     this.cursors = keyboard.createCursorKeys();
     this.input.on("pointerdown", () => inputBridge.setAttack(true));
     this.input.on("pointerup", () => inputBridge.setAttack(false));
+    window.addEventListener("nur:equip", this.equipHandler);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => window.removeEventListener("nur:equip", this.equipHandler));
     publishReady();
   }
 
@@ -79,6 +86,7 @@ export class GameScene extends Phaser.Scene {
     this.syncProjectiles(snapshot.projectiles);
     this.syncFields(snapshot.fields);
     this.syncPickups(snapshot.pickups);
+    this.renderGate(snapshot);
     snapshot.events.forEach((event) => this.renderEvent(event));
     publishSnapshot(snapshot);
     if (snapshot.status !== this.lastStatus) {
@@ -93,6 +101,10 @@ export class GameScene extends Phaser.Scene {
     const vignette = this.add.graphics().setDepth(-10);
     vignette.lineStyle(18, 0x07131f, .42).strokeRoundedRect(18, 18, WORLD.width - 36, WORLD.height - 36, 42);
     vignette.lineStyle(3, 0xffd486, .55).strokeRoundedRect(38, 38, WORLD.width - 76, WORLD.height - 76, 30);
+    const zoneStyle = { fontFamily: "system-ui", fontStyle: "bold", fontSize: "16px", color: "#f8e7b1", stroke: "#102531", strokeThickness: 5 } as const;
+    this.add.text(800, 885, "LOWER COURT", zoneStyle).setOrigin(.5).setAlpha(.72).setDepth(3);
+    this.add.text(800, 470, "CANAL WARD", zoneStyle).setOrigin(.5).setAlpha(.62).setDepth(3);
+    this.add.text(800, 105, "WARDEN SANCTUM", zoneStyle).setOrigin(.5).setAlpha(.72).setDepth(3);
     for (let i = 0; i < 22; i++) {
       const mote = this.add.circle(70 + ((i * 233) % 1450), 80 + ((i * 167) % 820), 1.5 + i % 3, i % 3 ? 0x73f0e2 : 0xffd488, .28).setDepth(4);
       this.tweens.add({ targets: mote, y: mote.y - 18 - i % 16, alpha: { from: .08, to: .52 }, duration: 1800 + (i % 7) * 310, yoyo: true, repeat: -1, delay: i * 95, ease: "Sine.InOut" });
@@ -190,10 +202,25 @@ export class GameScene extends Phaser.Scene {
   private syncPickups(pickups: PickupState[]) {
     this.syncSimple(pickups, this.pickupViews, (view, pickup) => {
       view.clear().setPosition(pickup.x, pickup.y - 4 - Math.sin(this.time.now * .006 + pickup.id) * 5).setRotation(this.time.now * .0015);
-      view.fillStyle(pickup.kind === "repair" ? 0x7cf0ad : 0xffd778, .18).fillCircle(0, 0, 20);
-      view.fillStyle(pickup.kind === "repair" ? 0x9dffd0 : 0xffffc0, .98).fillPoints([{ x: 0, y: -16 }, { x: 11, y: 0 }, { x: 0, y: 16 }, { x: -11, y: 0 }], true);
+      const color = pickup.kind === "repair" ? 0x7cf0ad : pickup.kind === "loot" ? 0xb784ff : pickup.kind === "key" ? 0x66eaff : 0xffd778;
+      view.fillStyle(color, .2).fillCircle(0, 0, pickup.kind === "loot" ? 24 : 20);
+      view.fillStyle(color, .98).fillPoints([{ x: 0, y: -16 }, { x: 11, y: 0 }, { x: 0, y: 16 }, { x: -11, y: 0 }], true);
       view.lineStyle(2, 0xffffff, .75).strokeCircle(0, 0, 16);
     });
+  }
+
+  private renderGate(snapshot: CombatSnapshot) {
+    this.gateView.clear();
+    if (!snapshot.gate) return;
+    const { x, y } = snapshot.gate;
+    if (snapshot.gateOpen) {
+      this.gateView.lineStyle(3, 0x8fffe2, .72).strokeCircle(x, y, 34);
+      this.gateView.fillStyle(0x8fffe2, .18).fillTriangle(x, y - 26, x + 13, y - 8, x - 13, y - 8);
+    } else {
+      this.gateView.fillStyle(0x092838, .66).fillRoundedRect(x - 82, y - 12, 164, 24, 10);
+      this.gateView.lineStyle(5, 0x56dff2, .72).lineBetween(x - 78, y, x + 78, y);
+      for (let i = -3; i <= 3; i++) this.gateView.fillStyle(0xb9ffff, .78).fillCircle(x + i * 22, y, 3);
+    }
   }
 
   private syncSimple<T extends { id: number }>(items: T[], views: Map<number, Phaser.GameObjects.Graphics>, draw: (view: Phaser.GameObjects.Graphics, item: T) => void) {
@@ -222,6 +249,6 @@ export class GameScene extends Phaser.Scene {
         const spark = this.add.circle(event.x, event.y, 2 + (i % 4), i % 2 ? 0x65e4e0 : 0xffc86a, .95).setDepth(50);
         this.tweens.add({ targets: spark, x: spark.x + Math.cos(i * 2.1) * (42 + i * 4), y: spark.y + Math.sin(i * 2.1) * (42 + i * 4), alpha: 0, scale: .2, duration: 360 + i * 18, onComplete: () => spark.destroy() });
       }
-    } else if (event.type === "wave" || event.type === "level") this.cameras.main.flash(180, 100, 225, 210, false);
+    } else if (event.type === "wave" || event.type === "stage" || event.type === "level") this.cameras.main.flash(180, 100, 225, 210, false);
   }
 }

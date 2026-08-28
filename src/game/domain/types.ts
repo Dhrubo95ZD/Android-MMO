@@ -41,7 +41,16 @@ export interface PlayerState extends Vec2 {
   skillCooldown: number;
   dashCooldown: number;
   invulnerable: number;
+  moveSpeed: number;
+  armor: number;
 }
+
+export type ItemSlot = "weapon" | "armor" | "charm";
+export type ItemRarity = "common" | "uncommon" | "rare" | "epic";
+
+export interface InventoryItem { itemId: string; level: number }
+export interface EquipmentState { weapon: string | null; armor: string | null; charm: string | null }
+export interface AdventureProgress { highestStage: number; gold: number; inventory: InventoryItem[]; equipped: EquipmentState }
 
 export type EnemyKind = "skirmisher" | "brute" | "shooter" | "warden";
 
@@ -77,17 +86,19 @@ export interface RepairField extends Vec2 {
 
 export interface PickupState extends Vec2 {
   id: number;
-  kind: "light" | "repair";
+  kind: "light" | "repair" | "loot" | "key";
   value: number;
   life: number;
+  itemId?: string;
 }
 
 export interface CombatEvent {
-  type: "hit" | "kill" | "heal" | "level" | "wave" | "dash" | "victory" | "defeat";
+  type: "hit" | "kill" | "heal" | "level" | "wave" | "stage" | "loot" | "equip" | "dash" | "victory" | "defeat";
   x?: number;
   y?: number;
   value?: number;
   label?: string;
+  itemId?: string;
 }
 
 export interface CombatSnapshot {
@@ -103,4 +114,13 @@ export interface CombatSnapshot {
   elapsed: number;
   status: "playing" | "victory" | "defeat";
   events: CombatEvent[];
+  stage: number;
+  stageName: string;
+  objective: string;
+  objectiveProgress: string;
+  gateOpen: boolean;
+  gate: Vec2 | null;
+  gold: number;
+  inventory: InventoryItem[];
+  equipped: EquipmentState;
 }

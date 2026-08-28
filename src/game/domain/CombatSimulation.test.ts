@@ -6,7 +6,7 @@ import type { CombatInput, EnemyState } from "./types.ts";
 import { InputBridge } from "../runtime/InputBridge.ts";
 
 const idle: CombatInput = { move: { x: 0, y: 0 }, aim: { x: 1, y: 0 }, attack: false, skill: false, dash: false };
-const enemy = (overrides: Partial<EnemyState> = {}): EnemyState => ({ id: 999, kind: "skirmisher", x: 880, y: 500, hp: 100, maxHp: 100, speed: 0, damage: 0, radius: 18, attackCooldown: 99, flash: 0, ...overrides });
+const enemy = (overrides: Partial<EnemyState> = {}): EnemyState => ({ id: 999, kind: "skirmisher", x: 880, y: 850, hp: 100, maxHp: 100, speed: 0, damage: 0, radius: 18, attackCooldown: 99, flash: 0, ...overrides });
 
 describe("class foundations", () => {
   it("ships three distinct combat roles", () => {
@@ -54,6 +54,31 @@ describe("combat simulation", () => {
     const start = simulation.player.x;
     simulation.step(2, { ...idle, move: { x: 1, y: 0 } });
     assert.ok(simulation.player.x - start < 20);
+  });
+
+  it("keeps the player on authored walkable paths", () => {
+    const simulation = new CombatSimulation("gunslayer", () => .5);
+    for (let index = 0; index < 160; index++) simulation.step(.05, { ...idle, move: { x: -1, y: 0 } });
+    assert.ok(simulation.player.x >= 640);
+  });
+
+  it("opens a physical stage gate after the encounter is cleared", () => {
+    const simulation = new CombatSimulation("slayer", () => .5);
+    simulation.enemies.forEach((target) => { target.hp = 0; });
+    const snapshot = simulation.step(.016, idle);
+    assert.equal(snapshot.gateOpen, true);
+    assert.match(snapshot.objective, /Canal Ward/);
+  });
+
+  it("equips persistent RPG items and applies their stats", () => {
+    const simulation = new CombatSimulation("mecha", () => .5, {
+      highestStage: 1, gold: 0, inventory: [{ itemId: "sandguard-plate", level: 1 }],
+      equipped: { weapon: null, armor: null, charm: null },
+    });
+    const before = simulation.player.maxHp;
+    assert.equal(simulation.equipItem("sandguard-plate"), true);
+    assert.ok(simulation.player.maxHp > before);
+    assert.ok(simulation.player.armor > 0);
   });
 });
 
