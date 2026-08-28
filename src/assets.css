@@ -1,0 +1,27 @@
+.class-card {
+  min-height: 430px;
+  overflow: hidden;
+}
+
+.class-art {
+  display: block;
+  width: calc(100% + 44px);
+  height: 190px;
+  margin: -22px -22px 18px;
+  background-repeat: no-repeat;
+  background-size: 800% 100%;
+  background-position: 0 0;
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, .42));
+  transition: transform .28s ease;
+}
+
+.class-art.slayer { background-image: url('/assets/characters/slayer.png'); }
+.class-art.gunslayer { background-image: url('/assets/characters/gunslayer.png'); }
+.class-art.mecha { background-image: url('/assets/characters/mecha.png'); }
+.class-card:hover .class-art,
+.class-card.selected .class-art { transform: scale(1.045) translateY(-2px); }
+
+@media (max-width: 760px) {
+  .class-card { min-height: 0; }
+  .class-art { height: 168px; }
+}

@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./assets.css";
 import { CLASSES, classList } from "./game/domain/classes";
 import type { ClassId, CombatSnapshot, Vec2 } from "./game/domain/types";
 import { inputBridge } from "./game/runtime/InputBridge";
@@ -33,6 +34,7 @@ const showClassSelect = () => {
       <section class="class-grid" aria-label="Choose a class">
         ${classList.map((definition) => `
           <button class="class-card ${definition.id === selectedClass ? "selected" : ""}" data-class="${definition.id}" style="--class:${definition.accent}">
+            <span class="class-art ${definition.id}" aria-hidden="true"></span>
             <span class="class-glyph">${classMark(definition.id)}</span><small>${definition.role}</small><h3>${definition.name}</h3>
             <em>${definition.motto}</em><p>${definition.description}</p>
             <div class="kit"><b>${definition.skillName}</b><span>${definition.skillDescription}</span></div>
